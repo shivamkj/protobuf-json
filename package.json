@@ -1,18 +1,17 @@
 {
-  "name": "protobuf",
+  "name": "protobuf-json",
   "version": "1.0.1",
   "description": "Zod-style protobuf schemas for TypeScript, compiled to fast encoders/decoders",
-  "main": "src/index.ts",
+  "main": "./dist/index.js",
   "type": "module",
-  "directories": {
-    "test": "test"
-  },
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "node --test test/compat.test.ts",
     "format": "prettier . --write --list-different",
     "bench": "node test/bench.ts",
-    "example": "node example.ts"
+    "example": "node example.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
   },
   "license": "Apache-2.0",
   "prettier": {
@@ -28,5 +27,28 @@
     "prettier": "^3.10.2",
     "protobufjs": "^8.8.1",
     "typescript": "^7.0.2"
-  }
+  },
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "protobuf",
+    "protocol-buffers",
+    "schema",
+    "zod",
+    "typescript",
+    "codegen"
+  ]
 }

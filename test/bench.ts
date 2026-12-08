@@ -50,13 +50,13 @@ console.log(
   `size: proto=${bytes.length}B json=${jsonBytes.length}B (${((bytes.length / jsonBytes.length) * 100).toFixed(0)}%)`
 )
 
-bench('encode  proto-schema', () => User.encode(v))
+bench('encode  protobuf-json', () => User.encode(v))
 bench('encode  protobufjs', () => PUser.encode(pv).finish())
 bench('encode  JSON (str)', () => JSON.stringify(v))
 bench('encode  JSON (bytes)', () => te.encode(JSON.stringify(v)))
-bench('encode  proto-schema JSON', () => User.encodeJSON(v))
-bench('decode  proto-schema', () => User.decode(bytes))
+bench('encode  protobuf-json JSON', () => User.encodeJSON(v))
+bench('decode  protobuf-json', () => User.decode(bytes))
 bench('decode  protobufjs', () => PUser.decode(bytes))
 bench('decode  JSON (str)', () => JSON.parse(json))
 bench('decode  JSON (bytes)', () => JSON.parse(td.decode(jsonBytes)))
-bench('decode  proto-schema JSON', () => User.decodeJSON(json))
+bench('decode  protobuf-json JSON', () => User.decodeJSON(json))

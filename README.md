@@ -1,10 +1,10 @@
-# proto-schema
+# protobuf-json
 
 Declare protobuf messages in TypeScript, Zod-style, and get compiled encode/decode
 functions (codegen like fast-json-stringify). No `.proto` files, no build step.
 
 ```ts
-import { pb } from './src'
+import { pb } from 'protobuf-json'
 
 const User = pb.message({
   id: pb.uint64(1),

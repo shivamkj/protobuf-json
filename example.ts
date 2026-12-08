@@ -63,3 +63,10 @@ console.log(TreeNode.decode(TreeNode.encode({ label: 'root', children: [{ label:
 // Or compile explicitly, like fast-json-stringify:
 const { encode, decode } = pb.compile(Address)
 console.log(decode(encode({ street: 'x', city: 'y' })))
+
+// Same schema, JSON on the wire. Values in and out are identical.
+console.log(User.encodeJSON(user))
+pb.configure({ format: 'json' }) // or: globalThis.__PB_FORMAT__ = 'json'
+const jsonBytes = User.encode(user)
+console.log(User.contentType, jsonBytes.length, 'bytes as JSON')
+console.log(User.decode(jsonBytes).id === user.id) // decode auto-detects the format

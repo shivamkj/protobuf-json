@@ -33,3 +33,19 @@ pb.oneof({ x: pb.int32(9).optional() })
 void n
 void s
 void big
+
+// Format switching keeps the same types.
+const bin: Uint8Array = M.encode({ n: 1 }, { format: 'json' })
+const fromAny: M = M.decode(bin)
+const fromStr: M = M.decode('{"n":1}')
+const json: string = M.encodeJSON({ big: 1n })
+const fromObj: M = M.decodeJSON({ n: 1 })
+const ct: string = M.contentType
+const fmt: pb.Format = M.format
+pb.configure({ format: 'json' })
+pb.message({ n: pb.int32(1) }, { format: 'binary' })
+// @ts-expect-error unknown format
+M.encode({}, { format: 'xml' })
+// @ts-expect-error unknown format
+pb.configure({ format: 'xml' })
+;(void fromAny, fromStr, json, fromObj, ct, fmt)

@@ -1,6 +1,6 @@
 {
   "name": "protobuf",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zod-style protobuf schemas for TypeScript, compiled to fast encoders/decoders",
   "main": "src/index.ts",
   "type": "module",

@@ -2,6 +2,12 @@
 // and carries the TypeScript type of the field so messages can be inferred.
 
 import { compile, type Codec } from './compile.ts'
+import { checkFormat, CONTENT_TYPES, defaultFormat, type Format } from './format.ts'
+import { compileJSON, type JsonCodec } from './json.ts'
+import { ProtoError } from './wire.ts'
+
+const utf8Encoder = new TextEncoder()
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 
 export interface ScalarTypes {
   double: number
@@ -31,6 +37,8 @@ export interface ScalarDef {
   type: ScalarType
   label: 'implicit' | 'optional' | 'repeated'
   packed: boolean
+  /** Enum fields only: value names, used by the JSON format. */
+  enum?: Readonly<Record<string, number>>
 }
 export interface MessageDef {
   kind: 'message'
@@ -94,44 +102,124 @@ export type OutputOf<S extends Shape> = { [K in keyof S]: S[K]['_o'] }
 // Every proto3 field may be absent on the wire, so every input key is optional.
 export type InputOf<S extends Shape> = { [K in keyof S]?: InputOfField<S[K]> }
 
+export interface MessageOptions {
+  /** Wire format `encode()` uses for this message, overriding the global default. */
+  format?: Format
+}
+
+export interface EncodeOptions {
+  /** Wire format for this call, overriding the message's and the global default. */
+  format?: Format
+}
+
 export class MessageSchema<O = any, I = O> {
   declare readonly _output: O
   declare readonly _input: (input: I) => void
   private codec: Codec<O, I> | undefined
+  private jsonCodec: JsonCodec<O, I> | undefined
 
   readonly shape: Shape
+  readonly options: Readonly<MessageOptions>
 
-  constructor(shape: Shape) {
+  constructor(shape: Shape, options: MessageOptions = {}) {
+    checkFormat(options.format)
     this.shape = shape
+    this.options = options
     const seen = new Map<number, string>()
     const claim = (no: number, name: string) => {
       const prev = seen.get(no)
       if (prev !== undefined) throw new Error(`Field number ${no} is used by both "${prev}" and "${name}"`)
       seen.set(no, name)
     }
+    // Oneof cases appear as top-level keys in JSON, so names must be unique too.
+    const jsonNames = new Map<string, string>()
+    const claimName = (jsonName: string, name: string) => {
+      if (jsonName === '__proto__') throw new Error(`"__proto__" can't be used as a field name`)
+      const prev = jsonNames.get(jsonName)
+      if (prev !== undefined) throw new Error(`JSON name "${jsonName}" is used by both "${prev}" and "${name}"`)
+      jsonNames.set(jsonName, name)
+    }
     for (const [name, field] of Object.entries(shape)) {
       if (!(field instanceof Field)) throw new TypeError(`"${name}" is not a protobuf field`)
       if (name === '__proto__') throw new Error(`"__proto__" can't be used as a field name`)
       const def = field.def
       if (def.kind === 'oneof') {
-        for (const [c, cdef] of Object.entries(def.cases)) claim(cdef.no, `${name}.${c}`)
+        for (const [c, cdef] of Object.entries(def.cases)) {
+          claim(cdef.no, `${name}.${c}`)
+          claimName(c, `${name}.${c}`)
+        }
       } else {
         claim(def.no, name)
+        claimName(name, name)
       }
     }
   }
 
-  /** Compiled codec, generated on first use and cached. */
+  /** Compiled binary codec, generated on first use and cached. */
   get codecs(): Codec<O, I> {
     return (this.codec ??= compile(this))
   }
 
-  encode(value: I): Uint8Array {
+  /** Compiled JSON codec, generated on first use and cached. */
+  get jsonCodecs(): JsonCodec<O, I> {
+    return (this.jsonCodec ??= compileJSON(this))
+  }
+
+  /** The format `encode()` uses: this message's `format` option, else the global default. */
+  get format(): Format {
+    return this.options.format ?? defaultFormat()
+  }
+
+  /** Content-Type matching `format`: `application/x-protobuf` or `application/json`. */
+  get contentType(): string {
+    return CONTENT_TYPES[this.format]
+  }
+
+  /**
+   * Encodes with the current format (see `format`). JSON comes back as UTF-8
+   * bytes, so the return type is the same either way.
+   */
+  encode(value: I, options?: EncodeOptions): Uint8Array {
+    const format = options?.format ?? this.format
+    if (format === 'json') return utf8Encoder.encode(this.jsonCodecs.encode(value))
+    if (format !== 'binary') checkFormat(format)
     return this.codecs.encode(value)
   }
 
-  decode(bytes: Uint8Array | ArrayBuffer): O {
+  /**
+   * Decodes either format, whatever the current setting: input starting with
+   * `{` is JSON, anything else binary protobuf. (As protobuf, a leading 0x7B
+   * would be a deprecated group tag.) A string is always parsed as JSON.
+   */
+  decode(data: Uint8Array | ArrayBuffer | string): O {
+    if (typeof data === 'string') return this.jsonCodecs.decode(data)
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
+    if (bytes.length === 0 || bytes[0] !== 0x7b) return this.codecs.decode(bytes)
+    let text: string
+    try {
+      text = utf8Decoder.decode(bytes)
+    } catch {
+      throw new ProtoError('invalid JSON: not valid UTF-8')
+    }
+    return this.jsonCodecs.decode(text)
+  }
+
+  encodeBinary(value: I): Uint8Array {
+    return this.codecs.encode(value)
+  }
+
+  decodeBinary(bytes: Uint8Array | ArrayBuffer): O {
     return this.codecs.decode(bytes)
+  }
+
+  /** Proto3 JSON mapping, with the TypeScript keys as field names. */
+  encodeJSON(value: I): string {
+    return this.jsonCodecs.encode(value)
+  }
+
+  /** Accepts JSON text or an already parsed object (e.g. from `res.json()`). */
+  decodeJSON(json: string | object): O {
+    return this.jsonCodecs.decode(json)
   }
 }
 
@@ -179,10 +267,13 @@ export const bytes = scalar('bytes')
 /** Enum field. Accepts a TS `enum` or an `as const` object of numbers. */
 export function enumField<E extends Record<string, string | number>>(
   no: number,
-  _values: E
+  values: E
 ): ScalarField<Extract<E[keyof E], number>> {
   checkFieldNumber(no)
-  return new ScalarField({ kind: 'scalar', no, type: 'int32', label: 'implicit', packed: true })
+  // TS numeric enums also hold reverse entries (`1: "ADMIN"`); keep name -> number only.
+  const names: Record<string, number> = Object.create(null)
+  for (const [name, n] of Object.entries(values)) if (typeof n === 'number') names[name] = n
+  return new ScalarField({ kind: 'scalar', no, type: 'int32', label: 'implicit', packed: true, enum: names })
 }
 
 /**
@@ -190,15 +281,18 @@ export function enumField<E extends Record<string, string | number>>(
  * `message(no, Schema)` declares a field holding that message; pass `() => Schema`
  * for recursive or not-yet-defined messages.
  */
-export function message<S extends Shape>(shape: S): MessageSchema<Simplify<OutputOf<S>>, Simplify<InputOf<S>>>
+export function message<S extends Shape>(
+  shape: S,
+  options?: MessageOptions
+): MessageSchema<Simplify<OutputOf<S>>, Simplify<InputOf<S>>>
 export function message<O, I>(no: number, schema: Thunk<MessageSchema<O, I>>): MessageField<O, I>
-export function message(a: number | Shape, b?: Thunk<MessageSchema<any, any>>): unknown {
+export function message(a: number | Shape, b?: Thunk<MessageSchema<any, any>> | MessageOptions): unknown {
   if (typeof a === 'number') {
     checkFieldNumber(a)
     if (b === undefined) throw new TypeError('message(no, schema) needs a schema')
-    return new MessageField({ kind: 'message', no: a, ref: b, label: 'implicit' })
+    return new MessageField({ kind: 'message', no: a, ref: b as Thunk<MessageSchema<any, any>>, label: 'implicit' })
   }
-  return new MessageSchema(a)
+  return new MessageSchema(a, b as MessageOptions | undefined)
 }
 
 type MsgOut<V> = V extends MessageSchema<infer O, any> ? O : V extends () => MessageSchema<infer O, any> ? O : never

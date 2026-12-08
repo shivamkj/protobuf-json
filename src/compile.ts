@@ -30,7 +30,7 @@ const WIRE: Record<ScalarType, number> = {
   sfixed32: 5
 }
 
-const DEFAULT: Record<ScalarType, string> = {
+export const DEFAULT: Record<ScalarType, string> = {
   int32: '0',
   uint32: '0',
   sint32: '0',
@@ -49,10 +49,20 @@ const DEFAULT: Record<ScalarType, string> = {
 }
 
 const tag = (no: number, wireType: number) => no * 8 + wireType
+
+/**
+ * JS expression reading property `name` of `obj`. Names that exist on
+ * Object.prototype (e.g. "toString") are read only as own properties, so a
+ * missing field isn't mistaken for the inherited method.
+ */
+export function readProp(obj: string, name: string): string {
+  const key = JSON.stringify(name)
+  return name in Object.prototype ? `(Object.hasOwn(${obj}, ${key}) ? ${obj}[${key}] : undefined)` : `${obj}[${key}]`
+}
 const resolve = (ref: Thunk<MessageSchema<any, any>>) => (typeof ref === 'function' ? ref() : ref)
 
 /** proto3 implicit presence: skip a field whose value equals the default. */
-function isSet(type: ScalarType, v: string): string {
+export function isSet(type: ScalarType, v: string): string {
   if (type === 'double' || type === 'float') return `${v} != null && ${v} !== 0`
   if (type === 'bytes') return `${v} != null && ${v}.length !== 0`
   return v // truthy check covers 0, 0n, "", false, null, undefined
@@ -84,7 +94,7 @@ export function compile<O, I>(root: MessageSchema<O, I>): Codec<O, I> {
     let out = `function e${id}(w, m) {\n  let v;\n`
     for (const [name, field] of Object.entries(schema.shape)) {
       const def: FieldDef = field.def
-      out += `  v = m[${JSON.stringify(name)}];\n`
+      out += `  v = ${readProp('m', name)};\n`
       switch (def.kind) {
         case 'scalar':
           if (def.label === 'implicit') {

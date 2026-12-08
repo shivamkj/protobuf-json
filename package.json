@@ -1,0 +1,32 @@
+{
+  "name": "protobuf",
+  "version": "1.0.0",
+  "description": "Zod-style protobuf schemas for TypeScript, compiled to fast encoders/decoders",
+  "main": "src/index.ts",
+  "type": "module",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test test/compat.test.ts",
+    "format": "prettier . --write --list-different",
+    "bench": "node test/bench.ts",
+    "example": "node example.ts"
+  },
+  "license": "Apache-2.0",
+  "prettier": {
+    "$schema": "http://json.schemastore.org/prettierrc",
+    "trailingComma": "none",
+    "tabWidth": 2,
+    "printWidth": 120,
+    "semi": false,
+    "singleQuote": true
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prettier": "^3.10.2",
+    "protobufjs": "^8.8.1",
+    "typescript": "^7.0.2"
+  }
+}
